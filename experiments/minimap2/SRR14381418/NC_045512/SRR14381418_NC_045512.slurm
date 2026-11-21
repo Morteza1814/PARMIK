@@ -1,0 +1,13 @@
+#!/bin/bash
+#SBATCH --job-name=mm2_SRR14381418_NC_045512
+#SBATCH --partition=cpu
+#SBATCH --constraint=skylake
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=1
+#SBATCH --mem=80G
+#SBATCH --time=4-00:00:00
+#SBATCH --chdir=/u/rgq5aw/GIT/PARMIK/experiments/minimap2/SRR14381418/NC_045512
+#SBATCH --output=%x-%j.out
+#SBATCH --error=%x-%j.err
+
+exec bash ../../run_minimap2.sh SRR14381418 NC_045512

@@ -1,12 +1,14 @@
 import pandas as pd
+import argparse
 import sys
 import numpy as np
 import matplotlib.pyplot as plt
 from itertools import product
+from pathlib import Path
 
 def read_first_and_last_column(file_path):
     try:
-        df = pd.read_csv(file_path, sep='\s+', header=None)
+        df = pd.read_csv(file_path, sep=r'\s+', header=None)
         first_column = df.iloc[:, 0].to_numpy()
         last_column = df.iloc[:, -1].to_numpy()
         return first_column, last_column
@@ -58,13 +60,21 @@ pair_list = list(product(queryDatasets, metagenomicDatasets))
 pair_map = {f"{q}-{m}": i+1 for i, (q, m) in enumerate(pair_list)}
 
 # Plot setup
+parser = argparse.ArgumentParser(description='Generate Figure 4(a) using the original histogram recall at R=30.')
+parser.add_argument('experiment_path', type=Path)
+parser.add_argument('--output-dir', type=Path, help='Defaults to <experiment_path>/allExpFigures')
+parser.add_argument('--include-minimap2', action='store_true',
+                    help='Add numbered minimap2 points for experiments with TP/FN histograms and elapsed time')
+args = parser.parse_args()
+experimentPath = args.experiment_path.expanduser()
+output_dir = args.output_dir.expanduser() if args.output_dir else experimentPath / 'allExpFigures'
+minimap2_handle = None
+minimap2_points = 0
 rows = 1
 cols = 3
 width = 10
 height = 3
 fig, axs = plt.subplots(rows, cols, figsize=(width, height))
-
-experimentPath = sys.argv[1]
 
 for metagenomicDataset in metagenomicDatasets:
     for queryDataset in queryDatasets:
@@ -192,6 +202,30 @@ for metagenomicDataset in metagenomicDatasets:
                     ax.scatter(recall_val + dx, time_val + dy, label='Bowtie', color='darkgreen', s=90)
                     ax.text(recall_val + dx, time_val + dy, str(pair_number), fontsize=9, ha='center', va='center', color='white')
 
+                    if args.include_minimap2:
+                        folder = Path(dir)
+                        tp = folder / 'cmp_Baseline_minimap2_AlnSz_tp.txt'
+                        fn = folder / 'cmp_Baseline_minimap2_AlnSz_fn.txt'
+                        timing = folder / 'time_minimap2'
+                        missing = [p.name for p in (tp, fn, timing) if not p.is_file()]
+                        if missing:
+                            print(f'Skipping minimap2 for {metagenomicDataset}/{queryDataset} PI={pi}: '
+                                  + ', '.join(missing), file=sys.stderr)
+                        else:
+                            recall = getRecallOutOfTpFn(tp, fn, R)
+                            if recall is None or not np.isfinite(recall) or not 0 <= recall <= 100:
+                                parser.error(f'Invalid minimap2 histogram recall at R={R} in {folder}')
+                            try:
+                                minutes = float(timing.read_text().strip())
+                            except ValueError:
+                                parser.error(f'{timing}: expected elapsed time in minutes')
+                            if not np.isfinite(minutes) or minutes <= 0:
+                                parser.error(f'{timing}: expected positive elapsed time in minutes')
+                            minimap2_handle = ax.scatter(recall, minutes, color='darkorange', s=90)
+                            ax.text(recall, minutes, str(pair_number), fontsize=9,
+                                    ha='center', va='center', color='white')
+                            minimap2_points += 1
+
                 ax.set_title(f'PI = {PI[i]}%')
 
 for ax in axs:
@@ -204,6 +238,12 @@ for ax in axs:
 
 handles, labels = axs[-1].get_legend_handles_labels()
 by_label = dict(zip(labels, handles))
+if args.include_minimap2:
+    if minimap2_handle is None:
+        parser.error('No minimap2 points have both histograms and a measured time_minimap2 file.')
+    total = len(pair_list) * len(PI)
+    print(f'Included {minimap2_points} of {total} minimap2 points.')
+    by_label['Minimap2' if minimap2_points == total else f'Minimap2 ({minimap2_points}/{total})'] = minimap2_handle
 axs[-1].legend(by_label.values(), by_label.keys(), frameon=False, loc='upper left', bbox_to_anchor=(1, 0.3), fontsize=9)
 
 # Mapping: number -> (query, metagenome)
@@ -235,5 +275,8 @@ for i, line in enumerate(mapping_lines):
                  fontsize=9, ha='left', va='center', color='black')
 
 plt.tight_layout()
-# Uncomment below and set valid experimentPath when ready to save
-plt.savefig(experimentPath + '/allExpFigures/timeVSrecall.pdf')
+output_dir.mkdir(parents=True, exist_ok=True)
+output_file = output_dir / ('timeVSrecall_minimap2.pdf' if args.include_minimap2 else 'timeVSrecall.pdf')
+fig.savefig(output_file)
+plt.close(fig)
+print(f'Saved {output_file.resolve()}')

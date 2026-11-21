@@ -93,10 +93,10 @@ Update paths and scheduler settings for your machine, then submit the desired jo
 sbatch <script_path>
 ```
 
-Wait for alignment jobs to finish before submitting their comparison jobs;
-plot once the counts are ready. `cmp_minamp2_K11_PI90.slurm` retains its original
-filename typo; its input now points to `minimap2.sam`. Counts from the previous
-version used Bowtie2 output and must be regenerated before plotting minimap2.
+Wait for alignment jobs to finish before submitting their comparison jobs,
+then plot once the counts are ready. The minimap2 comparison script
+`cmp_minamp2_K11_PI90.slurm` reads `newm15.sam`. Regenerate any minimap2
+counts that were produced using Bowtie2 output before plotting them.
 
 List all available Slurm scripts from the repository root:
 
@@ -145,3 +145,25 @@ alignment-length summaries, but cannot reconstruct the threshold relationship.
 Invalid data produces an error. The command saves `<figure.pdf>` and
 `<figure>_recall.txt` beside it, creates output directories automatically,
 and prints recall percentages. No graphical display is needed.
+
+## 4. Generate Figure 4(a)
+
+```bash
+MPLBACKEND=Agg python3 plot/FigurePlots/timeVSrecall_PARMIK_BLAST_fig10.py \
+  /p/lava/parmik/partialMatcherProject/tools/parmik/IK_SSW_PF \
+  --output-dir ./figure-results/figure4
+```
+
+This writes `timeVSrecall.pdf` using the original Figure 4(a) calculation.
+For each tool it sums the TP and FN histograms from R=30 upwards and plots
+`100 * TP / (TP + FN)` against runtime in minutes.
+
+Append `--include-minimap2` to write `timeVSrecall_minimap2.pdf`.
+For each dataset pair and PI, the plot reads `cmp_Baseline_minimap2_AlnSz_tp.txt`,
+`cmp_Baseline_minimap2_AlnSz_fn.txt`, and `time_minimap2` from the same M=4
+directory as `time_blast` and `time_bowtie`. Running
+`bash experiments/minimap2/submit_all.sh` automatically records each successful
+alignment's Slurm elapsed time in minutes in the PI=85, 90, and 95 directories.
+The index build time is saved separately in `tools/minimap2/<dataset>/index/time_minimap2_index`.
+The plot lists missing inputs and shows minimap2 coverage in the legend when
+only some points are available.
