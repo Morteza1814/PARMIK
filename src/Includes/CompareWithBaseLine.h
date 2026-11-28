@@ -27,6 +27,51 @@ using namespace std;
 class CompareWithBaseLine {
 private:
     double percentageIdentity;
+    // Only these fields are needed after decoding a tool or baseline record.
+    struct Hit {
+        int readID = -1;
+        uint8_t partialMatchSize = 0, matches = 0, substitutions = 0, inDels = 0, flag = 0;
+        bool passesIdentity = false;
+        int16_t shortExactRun = -1; // Set only when the historical diagnostic applies.
+
+        Hit() = default;
+        explicit Hit(const Alignment& aln)
+            : readID(aln.readID), partialMatchSize(aln.partialMatchSize), matches(aln.matches),
+              substitutions(aln.substitutions), inDels(aln.inDels), flag(aln.flag) {}
+    };
+
+    // Repeated lengths and edit counts need just one counter per distinct value.
+    struct Distribution {
+        map<uint32_t, uint64_t> frequencies;
+
+        void insert(uint32_t value) { ++frequencies[value]; }
+
+        void merge(const Distribution& other) {
+            for (const auto& [value, frequency] : other.frequencies)
+                frequencies[value] += frequency;
+        }
+
+        pair<uint32_t, uint32_t> averageAndMedian() const {
+            if (frequencies.empty()) return {0, 0};
+            uint64_t count = 0;
+            unsigned __int128 sum = 0;
+            for (const auto& [value, frequency] : frequencies) {
+                count += frequency;
+                sum += static_cast<unsigned __int128>(value) * frequency;
+            }
+            uint64_t cumulative = 0;
+            uint32_t lower = 0;
+            for (const auto& [value, frequency] : frequencies) {
+                if (cumulative <= (count - 1) / 2) lower = value;
+                cumulative += frequency;
+                if (cumulative > count / 2)
+                    return {static_cast<uint32_t>(sum / count),
+                            static_cast<uint32_t>((uint64_t(lower) + value) / 2)};
+            }
+            throw logic_error("Invalid distribution size");
+        }
+    };
+
     struct Statistics {
         //Alignment sizes
         //FN
@@ -75,52 +120,52 @@ private:
         uint64_t tool2Best_tool2Outperfomed_allQ = 0;
         uint64_t tool2Best_baseLineOutperfomed_allQ = 0;
         uint64_t tool2Best_tool2EqualbaseLine_allQ = 0;
-        multiset<uint32_t> baseLineReadPerQuerySet;
-        multiset<uint32_t> tool2ReadPerQuerySet;
-        multiset<uint32_t> tool2TPPerQuery;
-        multiset<uint32_t> tool2FPPerQuery;
-        multiset<uint32_t> tool2TP_nobaseLineMatches_alnLen_allQ;
-        multiset<uint32_t> tool2TP_tool2Outperfomed_alnLen_allQ;
-        multiset<uint32_t> tool2TP_baseLineOutperfomed_alnLen_allQ;
-        multiset<uint32_t> tool2TP_tool2EqualbaseLine_alnLen_allQ;
-        multiset<uint32_t> tool2TP_nobaseLineMatches_ed_allQ;
-        multiset<uint32_t> tool2TP_tool2Outperfomed_ed_allQ;
-        multiset<uint32_t> tool2TP_baseLineOutperfomed_ed_allQ;
-        multiset<uint32_t> tool2TP_tool2EqualbaseLine_ed_allQ;
-        multiset<uint32_t> baseLineTP_notool2Matches_alnLen_allQ;
-        multiset<uint32_t> baseLineTP_notool2Matches_ed_allQ;
-        multiset<uint32_t> baseLineTP_tool2Outperfomed_alnLen_allQ;
-        multiset<uint32_t> baseLineTP_baseLineOutperfomed_alnLen_allQ;
-        multiset<uint32_t> baseLineTP_tool2EqualbaseLine_alnLen_allQ;
-        multiset<uint32_t> baseLineTP_tool2Outperfomed_ed_allQ;
-        multiset<uint32_t> baseLineTP_baseLineOutperfomed_ed_allQ;
-        multiset<uint32_t> baseLineTP_tool2EqualbaseLine_ed_allQ;
-        multiset<uint32_t> tool2Best_tool2Outperfomed_alnLen_allQ;
-        multiset<uint32_t> tool2Best_baseLineOutperfomed_alnLen_allQ;
-        multiset<uint32_t> tool2Best_tool2EqualbaseLine_alnLen_allQ;
-        multiset<uint32_t> tool2Best_tool2Outperfomed_ed_allQ;
-        multiset<uint32_t> tool2Best_baseLineOutperfomed_ed_allQ;
-        multiset<uint32_t> tool2Best_tool2EqualbaseLine_ed_allQ;
-        multiset<uint32_t> baseLineBest_tool2Outperfomed_alnLen_allQ;
-        multiset<uint32_t> baseLineBest_baseLineOutperfomed_alnLen_allQ;
-        multiset<uint32_t> baseLineBest_tool2EqualbaseLine_alnLen_allQ;
-        multiset<uint32_t> baseLineBest_tool2Outperfomed_ed_allQ;
-        multiset<uint32_t> baseLineBest_baseLineOutperfomed_ed_allQ;
-        multiset<uint32_t> baseLineBest_tool2EqualbaseLine_ed_allQ;
-        multiset<uint32_t> tool2NoExactRun_alnLen_allQ;
-        multiset<uint32_t> tool2NoExactRun_matchsize_allQ;
-        multiset<uint32_t> tool2FP_lowerExactMatchKmers_alnLen_allQ;
-        multiset<uint32_t> tool2FP_lowPercentageIdentity_alnLen_allQ;
-        multiset<uint32_t> tool2NoExactRun_ed_allQ;
-        multiset<uint32_t> tool2FP_lowerExactMatchKmers_ed_allQ;
-        multiset<uint32_t> tool2FP_lowPercentageIdentity_ed_allQ;
-        multiset<uint32_t> tool2FN_baseLine_alnLen_allQ;
-        multiset<uint32_t> tool2FN_baseLine_ed_allQ;
-        multiset<uint32_t> tool2FN_noCriteria_baseLine_alnLen_allQ;
-        multiset<uint32_t> tool2FN_noCriteria_tool1_ed_allQ;
-        multiset<uint32_t> tool2FN_noCriteria_baseLine_ed_allQ;
-        multiset<uint32_t> baseLineFN_tool2_alnLen_allQ;
-        multiset<uint32_t> baseLineFN_tool2_ed_allQ;
+        Distribution baseLineReadPerQuerySet;
+        Distribution tool2ReadPerQuerySet;
+        Distribution tool2TPPerQuery;
+        Distribution tool2FPPerQuery;
+        Distribution tool2TP_nobaseLineMatches_alnLen_allQ;
+        Distribution tool2TP_tool2Outperfomed_alnLen_allQ;
+        Distribution tool2TP_baseLineOutperfomed_alnLen_allQ;
+        Distribution tool2TP_tool2EqualbaseLine_alnLen_allQ;
+        Distribution tool2TP_nobaseLineMatches_ed_allQ;
+        Distribution tool2TP_tool2Outperfomed_ed_allQ;
+        Distribution tool2TP_baseLineOutperfomed_ed_allQ;
+        Distribution tool2TP_tool2EqualbaseLine_ed_allQ;
+        Distribution baseLineTP_notool2Matches_alnLen_allQ;
+        Distribution baseLineTP_notool2Matches_ed_allQ;
+        Distribution baseLineTP_tool2Outperfomed_alnLen_allQ;
+        Distribution baseLineTP_baseLineOutperfomed_alnLen_allQ;
+        Distribution baseLineTP_tool2EqualbaseLine_alnLen_allQ;
+        Distribution baseLineTP_tool2Outperfomed_ed_allQ;
+        Distribution baseLineTP_baseLineOutperfomed_ed_allQ;
+        Distribution baseLineTP_tool2EqualbaseLine_ed_allQ;
+        Distribution tool2Best_tool2Outperfomed_alnLen_allQ;
+        Distribution tool2Best_baseLineOutperfomed_alnLen_allQ;
+        Distribution tool2Best_tool2EqualbaseLine_alnLen_allQ;
+        Distribution tool2Best_tool2Outperfomed_ed_allQ;
+        Distribution tool2Best_baseLineOutperfomed_ed_allQ;
+        Distribution tool2Best_tool2EqualbaseLine_ed_allQ;
+        Distribution baseLineBest_tool2Outperfomed_alnLen_allQ;
+        Distribution baseLineBest_baseLineOutperfomed_alnLen_allQ;
+        Distribution baseLineBest_tool2EqualbaseLine_alnLen_allQ;
+        Distribution baseLineBest_tool2Outperfomed_ed_allQ;
+        Distribution baseLineBest_baseLineOutperfomed_ed_allQ;
+        Distribution baseLineBest_tool2EqualbaseLine_ed_allQ;
+        Distribution tool2NoExactRun_alnLen_allQ;
+        Distribution tool2NoExactRun_matchsize_allQ;
+        Distribution tool2FP_lowerExactMatchKmers_alnLen_allQ;
+        Distribution tool2FP_lowPercentageIdentity_alnLen_allQ;
+        Distribution tool2NoExactRun_ed_allQ;
+        Distribution tool2FP_lowerExactMatchKmers_ed_allQ;
+        Distribution tool2FP_lowPercentageIdentity_ed_allQ;
+        Distribution tool2FN_baseLine_alnLen_allQ;
+        Distribution tool2FN_baseLine_ed_allQ;
+        Distribution tool2FN_noCriteria_baseLine_alnLen_allQ;
+        Distribution tool2FN_noCriteria_tool1_ed_allQ;
+        Distribution tool2FN_noCriteria_baseLine_ed_allQ;
+        Distribution baseLineFN_tool2_alnLen_allQ;
+        Distribution baseLineFN_tool2_ed_allQ;
 
         void addTool2TPOutperform(uint16_t difference) {
             if (tool2TPOutperform_aln_sz_difference.find(difference) == tool2TPOutperform_aln_sz_difference.end()) {
@@ -280,7 +325,7 @@ private:
             tool2Best_tool2Outperfomed_allQ += other.tool2Best_tool2Outperfomed_allQ;
             tool2Best_baseLineOutperfomed_allQ += other.tool2Best_baseLineOutperfomed_allQ;
             tool2Best_tool2EqualbaseLine_allQ += other.tool2Best_tool2EqualbaseLine_allQ;
-            // Transfer observation nodes without copying or allocating them.
+            // Combine exact frequencies across workers.
             baseLineReadPerQuerySet.merge(other.baseLineReadPerQuerySet);
             tool2ReadPerQuerySet.merge(other.tool2ReadPerQuerySet);
             tool2TPPerQuery.merge(other.tool2TPPerQuery);
@@ -442,7 +487,7 @@ public:
         return simplifiedCigar.str();
     }
 
-    string getCigarStr(Alignment aln, Config cfg, string toolName) const{
+    string getCigarStr(const Alignment& aln, const Config& cfg, const string& toolName) const{
         if(toolName == "BLAST" || toolName == "blast") {
             return blastGetCigarStr(aln.queryRegionStartPos, aln.alignedQuery, aln.alignedRead, cfg.contigSize, true);
         } else {
@@ -497,7 +542,7 @@ public:
         return true;
     }
 
-    bool checkIdentityPercentangeWithAln(Alignment aln) const {
+    bool checkIdentityPercentangeWithAln(const Alignment& aln) const {
         if (aln.partialMatchSize == 0) return false;
         double identity =  (double) aln.matches / (double) aln.partialMatchSize;
         if(identity < percentageIdentity)
@@ -526,13 +571,11 @@ private:
     // Inputs are immutable; each worker owns its accumulated statistics and output.
     void compareQuery(const Config& cfg, uint32_t queryInd,
                       const tsl::robin_map<uint32_t, string>& queries,
-                      const IndexContainer<uint32_t, Alignment>& queryTool2Alignment,
-                      const IndexContainer<uint32_t, Alignmen_Baseline>& queryBaselineAlignment,
+                      const IndexContainer<uint32_t, Hit>& queryTool2Alignment,
+                      const IndexContainer<uint32_t, Hit>& queryBaselineAlignment,
                       Statistics& stats, ostream& cmp, ostream& alnPerQ,
                       ostream& baseLineFn) const {
         const string& tool2Name = cfg.otherTool;
-        const bool isBwotie = tool2Name == "bowtie" || tool2Name == "BOWTIE";
-        const bool isMinimap2 = tool2Name == "minimap2" || tool2Name == "MINIMAP2";
         uint32_t baseLineBestAlnSize = 0;
         const auto queryIt = queries.find(queryInd);
         if (queryIt == queries.end())
@@ -546,15 +589,13 @@ private:
             return;
         }
         //baseline alignments for query
-        tsl::robin_map<uint32_t, Alignmen_Baseline> baselineReadID_Aln;
-        Alignmen_Baseline baseLineBestAln;
+        tsl::robin_map<uint32_t, Hit> baselineReadID_Aln;
+        Hit baseLineBestAln;
 
         auto blQueryRrange = queryBaselineAlignment.getRange(queryInd);
         for (auto it = blQueryRrange.first; it != blQueryRrange.second; it++){
-            Alignmen_Baseline aln = it->second;
-            string cigarStr = convertCigarToStr(aln.cigar, true);
-            // only add alignments whose pi > PI
-            if (checkIdentityPercentange(cigarStr)) {
+            const Hit& aln = it->second;
+            if (aln.passesIdentity) {
                 auto readIt = baselineReadID_Aln.find(aln.readID);
                 if(readIt == baselineReadID_Aln.end()) {
                     baselineReadID_Aln[aln.readID] = aln;
@@ -599,33 +640,22 @@ private:
         uint32_t tool2NoExactRun = 0, tool2FP_lowPercentageIdentity = 0;
         if (!cfg.comparisonSummaryOnly) cmp << "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\n";
         if (!cfg.comparisonSummaryOnly) cmp << "Q : " << query << ", queryInd: " << queryInd << '\n';
-        Alignment bestAlntool2;
+        Hit bestAlntool2;
 
-        struct Candidate {
-            Alignment alignment;
-            bool passesIdentity;
-        };
-        tsl::robin_map<uint32_t, Candidate> query_t2Alignments;
+        tsl::robin_map<uint32_t, Hit> query_t2Alignments;
         auto tool2QueryRrange = queryTool2Alignment.getRange(queryInd);
-        for (auto it = tool2QueryRrange.first; it != tool2QueryRrange.second; it++){
-            const Alignment& aln = it->second;
-            const bool passesIdentity = (isMinimap2 || isBwotie)
-                ? checkIdentityPercentangeWithAln(aln)
-                : checkIdentityPercentange(getCigarStr(aln, cfg, tool2Name));
-            auto readIt = query_t2Alignments.find(aln.readID);
-            if(readIt == query_t2Alignments.end()) {
-                query_t2Alignments[aln.readID] = {aln, passesIdentity};
-            } else {
-                const auto& previous = readIt->second;
-                const auto& readAln = previous.alignment;
-                // Choose the longest accepted alignment for each pair. If all
-                // candidates fail identity, retain the best rejected one for FP reporting.
-                if ((passesIdentity && !previous.passesIdentity) ||
-                    (passesIdentity == previous.passesIdentity &&
-                     (aln.partialMatchSize > readAln.partialMatchSize ||
-                      (aln.partialMatchSize == readAln.partialMatchSize &&
-                       aln.inDels + aln.substitutions < readAln.inDels + readAln.substitutions)))) {
-                    readIt.value() = {aln, passesIdentity};
+        for (auto it = tool2QueryRrange.first; it != tool2QueryRrange.second; ++it) {
+            const Hit& aln = it->second;
+            auto [entry, inserted] = query_t2Alignments.emplace(aln.readID, aln);
+            if (!inserted) {
+                const Hit& previous = entry->second;
+                // Prefer an accepted hit, then greater length, then fewer edits.
+                if ((aln.passesIdentity && !previous.passesIdentity) ||
+                    (aln.passesIdentity == previous.passesIdentity &&
+                     (aln.partialMatchSize > previous.partialMatchSize ||
+                      (aln.partialMatchSize == previous.partialMatchSize &&
+                       aln.inDels + aln.substitutions < previous.inDels + previous.substitutions)))) {
+                    entry.value() = aln;
                 }
             }
         }
@@ -650,33 +680,19 @@ private:
         } else {    // if both tool2 and baseLine have alignments or only tool2 has alignments
             for (auto it = query_t2Alignments.begin(); it != query_t2Alignments.end(); it++)
             {
-                Alignment aln = it->second.alignment;
-                // string tool2R = reads[aln.readID];
-                // if(tool2R.find('N') != string::npos || tool2R.find('n') != string::npos)
-                // {
-                //     numberOfTool2ReadsContainingN++;
-                //     continue;
-                // }
+                const Hit& aln = it->second;
                 bool isFP = false;
-                string cigarStr = getCigarStr(aln, cfg, tool2Name);
-                // M + NM gives identity but not mismatch positions. Exact-run
-                // diagnostics must not interpret ambiguous M columns as exact matches.
-                const bool exactPositionsKnown = !isMinimap2 &&
-                    !(isBwotie && aln.cigar.find('M') != string::npos);
-                if(exactPositionsKnown && CHECK_EXACT_MATCH_CRITERION && !hasConsecutiveMatches(cigarStr, cfg.kmerLength)) {
-                    // A diagnostic only; acceptance is determined by identity.
-                    aln.criteriaCode = 0x10;
-                    tool2NoExactRun++;
-                    uint16_t ltm = longestRunOfMatches(cigarStr);
+                if (aln.shortExactRun >= 0) {
+                    ++tool2NoExactRun;
+                    const auto ltm = aln.shortExactRun;
                     stats.tool2NoExactRun_alnLen_allQ.insert(aln.partialMatchSize);
                     stats.tool2NoExactRun_ed_allQ.insert(aln.substitutions + aln.inDels);
                     stats.tool2NoExactRun_matchsize_allQ.insert(ltm);
                     if (!cfg.comparisonSummaryOnly) cmp << "Diagnostic for " + tool2Name + ", no exact match run of length " + to_string(cfg.kmerLength) + ", alnlen : " << aln.partialMatchSize << ", ed : " << aln.substitutions + aln.inDels << ", readID: " <<  aln.readID << ", match size: " << ltm << '\n';
                 }
                 // The exact-run diagnostic does not exempt a pair from identity filtering.
-                if (!it->second.passesIdentity) {
+                if (!aln.passesIdentity) {
                     isFP = true;
-                    aln.criteriaCode |= 0x80;
                     tool2FP_lowPercentageIdentity++;
                     stats.tool2FP_lowPercentageIdentity_alnLen_allQ.insert(aln.partialMatchSize);
                     stats.tool2FP_lowPercentageIdentity_ed_allQ.insert(aln.substitutions + aln.inDels);
@@ -692,7 +708,7 @@ private:
                     stats.addTool2TPAlnSz(aln.partialMatchSize);
                     bool blfound = false;
                     auto baselineReadIt = baselineReadID_Aln.find(aln.readID);
-                    Alignmen_Baseline baselineAln;
+                    Hit baselineAln;
                     if(baselineReadIt != baselineReadID_Aln.end())
                     {
                         baselineAln = baselineReadIt->second;
@@ -893,18 +909,32 @@ public:
                 throw runtime_error("Cannot open comparison alignment input: " +
                                     cfg.otherToolOutputFileAddress);
         }
-        vector<Alignment> tool2Alignments;
-        bool isBwotie = (tool2Name == "bowtie" || tool2Name == "BOWTIE");
-        bool isParmik = (tool2Name == "parmik" || tool2Name == "PARMIK");
-        bool isMinimap2 = (tool2Name == "minimap2" || tool2Name == "MINIMAP2");
+        const unsigned workerCount = std::min<unsigned>(cfg.comparisonThreads,
+                                                        std::max<uint32_t>(1, std::min<uint32_t>(1000, queryCount)));
+        const bool isBowtie = tool2Name == "bowtie" || tool2Name == "BOWTIE";
+        const bool isParmik = tool2Name == "parmik" || tool2Name == "PARMIK";
+        const bool isMinimap2 = tool2Name == "minimap2" || tool2Name == "MINIMAP2";
+        IndexContainer<uint32_t, Hit> queryTool2Alignment;
+        const auto storeTool = [&](const Alignment& aln) {
+            Hit hit(aln);
+            const bool positionsKnown = !isMinimap2 && !(isBowtie && aln.cigar.find('M') != string::npos);
+            string cigar;
+            if (positionsKnown) cigar = getCigarStr(aln, cfg, tool2Name);
+            hit.passesIdentity = isMinimap2 || isBowtie ? checkIdentityPercentangeWithAln(aln)
+                                                       : checkIdentityPercentange(cigar);
+            if (positionsKnown && CHECK_EXACT_MATCH_CRITERION && !hasConsecutiveMatches(cigar, cfg.kmerLength))
+                hit.shortExactRun = longestRunOfMatches(cigar);
+            queryTool2Alignment.put(aln.queryID, hit);
+        };
         if (tool2Name == "BLAST" || tool2Name == "blast") {
             if (queryCount > 0)
-                BlastReader(cfg.otherToolOutputFileAddress).parseFile(queryCount - 1, tool2Alignments);
+                BlastReader(cfg.otherToolOutputFileAddress).forEachAlignment(queryCount - 1, storeTool);
         } else if (isMinimap2) {
-            Minimap2Reader(cfg.otherToolOutputFileAddress).parseFile(queryCount, tool2Alignments);
-        } else if (isParmik || isBwotie) {
+            Minimap2Reader(cfg.otherToolOutputFileAddress).forEachAlignment(queryCount, storeTool);
+        } else if (isParmik || isBowtie) {
             if (queryCount > 0)
-                SamReader(cfg.otherToolOutputFileAddress).parseFile(queryCount - 1, tool2Alignments, false, isBwotie);
+                SamReader(cfg.otherToolOutputFileAddress).forEachAlignment(queryCount - 1, false, isBowtie,
+                                                                         storeTool, workerCount);
         } else {
             throw runtime_error("Unsupported baseline comparison tool: " + tool2Name);
         }
@@ -939,19 +969,8 @@ public:
         if (!bestAlnCmp || !tpAlnCmp || !bestEdCmp || !tpEdCmp ||
             !tpAlnSz || !bestAlnSz || !fnAlnSz)
             throw runtime_error("Cannot create comparison count reports: " + alnReportAddressBase);
-        IndexContainer<uint32_t, Alignment> queryTool2Alignment;
-        for (const Alignment& aln : tool2Alignments)
-        {
-            queryTool2Alignment.put(aln.queryID, aln);
-        }
-        tool2Alignments.clear();
-
-
-        const unsigned workerCount = std::min<unsigned>(cfg.comparisonThreads,
-                                                        std::max<uint32_t>(1, std::min<uint32_t>(1000, queryCount)));
         vector<Statistics> workerStats(workerCount);
-        vector<Alignmen_Baseline> baseLineSamAlignments;
-        IndexContainer<uint32_t, Alignmen_Baseline> queryBaselineAlignment;
+        IndexContainer<uint32_t, Hit> queryBaselineAlignment;
         // One baseline chunk stays resident. Batches keep detailed log buffers
         // bounded to a few queries per worker, instead of the entire run.
         const uint32_t batchSize = workerCount * 4;
@@ -959,10 +978,15 @@ public:
             const uint32_t chunkEnd = chunkBase + std::min<uint32_t>(1000, queryCount - chunkBase);
             queryBaselineAlignment.clear();
             cout << "queries processed: " << chunkBase << " / " << queryCount << endl;
-            readChunkOfBaseLine(baseLineSamAlignments, baseLineFilePrefixAddress, chunkBase, 1000);
-            for (const auto& aln : baseLineSamAlignments)
-                queryBaselineAlignment.put(aln.queryID, aln);
-            baseLineSamAlignments.clear();
+            const uint32_t lastID = chunkBase + 999;
+            const string path = baseLineFilePrefixAddress + "_" + to_string(chunkBase) + "-" + to_string(lastID) + ".txt";
+            SamReader(path).forEachAlignment(lastID, true, false, [&](const Alignment& aln) {
+                Hit hit(aln);
+                // The baseline reader already counts unclipped M and = as matches.
+                hit.passesIdentity = checkIdentityPercentangeWithAln(aln);
+                queryBaselineAlignment.put(aln.queryID, hit);
+            }, workerCount);
+            cout << "Sam: Read " << queryBaselineAlignment.size() << " alignments." << '\n';
 
             for (uint32_t batchBase = chunkBase; batchBase < chunkEnd;) {
                 const uint32_t batchCount = std::min(batchSize, chunkEnd - batchBase);
@@ -995,7 +1019,6 @@ public:
         }
         Statistics stats;
         for (auto& local : workerStats) stats.merge(local);
-        Utilities<uint32_t> util;
         cmp << "<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<Overall Comparison Results>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>" << '\n';
         cmp << "BaselineRecallByThreshold reports conventional baseline-pair recall.\n";
         cmp << "TP/FP summaries below count accepted/rejected tool pairs across all lengths.\n";
@@ -1011,20 +1034,20 @@ public:
         cmp << "------------------------------------------------------------------------------------------" << '\n';
         cmp << left << setw(80) << "# Of queries that " + tool2Name + " didn't find FN (Total) : " << stats.tool2FN + stats.tool2FN_noCriteriaFittedMatches << '\n';
         cmp << left << setw(80) << "# Of queries that " + tool2Name + " didn't find any match FN : " << stats.tool2FN << '\n';
-        pair<uint32_t, uint32_t> avgTool2FN_baseLine_alnLen_allQ = util.calculateStatistics2(stats.tool2FN_baseLine_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgTool2FN_baseLine_ed_allQ = util.calculateStatistics2(stats.tool2FN_baseLine_ed_allQ);
+        pair<uint32_t, uint32_t> avgTool2FN_baseLine_alnLen_allQ = stats.tool2FN_baseLine_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgTool2FN_baseLine_ed_allQ = stats.tool2FN_baseLine_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) Baseline's alignment length where " + tool2Name + " FN: " << avgTool2FN_baseLine_alnLen_allQ.first << ", " << avgTool2FN_baseLine_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) Baseline's edit distance where " + tool2Name + " FN: " << avgTool2FN_baseLine_ed_allQ.first << ", " << avgTool2FN_baseLine_ed_allQ.second << '\n';
         cmp << left << setw(80) << "# Of queries that " + tool2Name + " didn't find based on criteria FN : " << stats.tool2FN_noCriteriaFittedMatches << '\n';
-        pair<uint32_t, uint32_t> avgtool2FN_noCriteria_baseLine_alnLen_allQ = util.calculateStatistics2(stats.tool2FN_noCriteria_baseLine_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgtool2FN_noCriteria_baseLine_ed_allQ = util.calculateStatistics2(stats.tool2FN_noCriteria_baseLine_ed_allQ);
+        pair<uint32_t, uint32_t> avgtool2FN_noCriteria_baseLine_alnLen_allQ = stats.tool2FN_noCriteria_baseLine_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgtool2FN_noCriteria_baseLine_ed_allQ = stats.tool2FN_noCriteria_baseLine_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) baseLine's alignment length where " + tool2Name + " FN based on criteria: " << avgtool2FN_noCriteria_baseLine_alnLen_allQ.first << ", " << avgtool2FN_noCriteria_baseLine_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) baseLine's edit distance where " + tool2Name + " FN based on criteria: " << avgtool2FN_noCriteria_baseLine_ed_allQ.first << ", " << avgtool2FN_noCriteria_baseLine_ed_allQ.second << '\n';
 
         cmp << "------------------------------------------------------------------------------------------" << '\n';
         cmp << left << setw(80) << "# Of queries that baseLine didn't find FN : " << stats.numnberOfBaseLine_FN << '\n';
-        pair<uint32_t, uint32_t> avgBaselineFN_tool2_alnLen_allQ = util.calculateStatistics2(stats.baseLineFN_tool2_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgBaselineFN_tool2_ed_allQ = util.calculateStatistics2(stats.baseLineFN_tool2_ed_allQ);
+        pair<uint32_t, uint32_t> avgBaselineFN_tool2_alnLen_allQ = stats.baseLineFN_tool2_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgBaselineFN_tool2_ed_allQ = stats.baseLineFN_tool2_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s alignment length where baseLine FN: " << avgBaselineFN_tool2_alnLen_allQ.first << ", " << avgBaselineFN_tool2_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s edit distance where baseLine FN: " << avgBaselineFN_tool2_ed_allQ.first << ", " << avgBaselineFN_tool2_ed_allQ.second << '\n';
 
@@ -1035,87 +1058,87 @@ public:
 
         cmp << "------------------------------------------------------------------------------------------" << '\n';
         cmp << left << setw(80) << "# Of total " + tool2Name + " (TP): " << stats.totaltool2TP << '\n';
-        pair<uint32_t, uint32_t> avgtool2TPPerQuery = util.calculateStatistics2(stats.tool2TPPerQuery);
+        pair<uint32_t, uint32_t> avgtool2TPPerQuery = stats.tool2TPPerQuery.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s TP per query: " << avgtool2TPPerQuery.first << ", " << avgtool2TPPerQuery.second << '\n';
 
         cmp << left << setw(80) << "# Of " + tool2Name + " (TP) where baseLine didn't find match: " << stats.tool2TP_nobaseLineMatches_allQ << '\n';
-        pair<uint32_t, uint32_t> avgtool2TP_nobaseLineMatches_alnLen_allQ = util.calculateStatistics2(stats.tool2TP_nobaseLineMatches_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgtool2TP_nobaseLineMatches_ed_allQ = util.calculateStatistics2(stats.tool2TP_nobaseLineMatches_ed_allQ);
+        pair<uint32_t, uint32_t> avgtool2TP_nobaseLineMatches_alnLen_allQ = stats.tool2TP_nobaseLineMatches_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgtool2TP_nobaseLineMatches_ed_allQ = stats.tool2TP_nobaseLineMatches_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s alignment length where baseLine didn't find match: " << avgtool2TP_nobaseLineMatches_alnLen_allQ.first << ", " << avgtool2TP_nobaseLineMatches_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s edit distance where baseLine didn't find match: " << avgtool2TP_nobaseLineMatches_ed_allQ.first << ", " << avgtool2TP_nobaseLineMatches_ed_allQ.second << '\n';
 
         cmp << left << setw(80) << "# Of " + tool2Name + " (TP) where baseLine outperformed: " << stats.tool2TP_baseLineOutperfomed_allQ << '\n';
-        pair<uint32_t, uint32_t> avgtool2TP_baseLineOutperfomed_alnLen_allQ = util.calculateStatistics2(stats.tool2TP_baseLineOutperfomed_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgtool2TP_baseLineOutperfomed_ed_allQ = util.calculateStatistics2(stats.tool2TP_baseLineOutperfomed_ed_allQ);
+        pair<uint32_t, uint32_t> avgtool2TP_baseLineOutperfomed_alnLen_allQ = stats.tool2TP_baseLineOutperfomed_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgtool2TP_baseLineOutperfomed_ed_allQ = stats.tool2TP_baseLineOutperfomed_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s alignment length where baseLine outperformed: " << avgtool2TP_baseLineOutperfomed_alnLen_allQ.first << ", " << avgtool2TP_baseLineOutperfomed_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s edit distance where baseLine outperformed: " << avgtool2TP_baseLineOutperfomed_ed_allQ.first << ", " << avgtool2TP_baseLineOutperfomed_ed_allQ.second << '\n';
-        pair<uint32_t, uint32_t> avgbaseLineTP_baseLineOutperfomed_alnLen_allQ = util.calculateStatistics2(stats.baseLineTP_baseLineOutperfomed_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgbaseLineTP_baseLineOutperfomed_ed_allQ = util.calculateStatistics2(stats.baseLineTP_baseLineOutperfomed_ed_allQ);
+        pair<uint32_t, uint32_t> avgbaseLineTP_baseLineOutperfomed_alnLen_allQ = stats.baseLineTP_baseLineOutperfomed_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgbaseLineTP_baseLineOutperfomed_ed_allQ = stats.baseLineTP_baseLineOutperfomed_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) baseLine's alignment length where baseLine outperformed: " << avgbaseLineTP_baseLineOutperfomed_alnLen_allQ.first << ", " << avgbaseLineTP_baseLineOutperfomed_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) baseLine's edit distance where baseLine outperformed: " << avgbaseLineTP_baseLineOutperfomed_ed_allQ.first << ", " << avgbaseLineTP_baseLineOutperfomed_ed_allQ.second << '\n';
 
         cmp << left << setw(80) << "# Of " + tool2Name + " (TP) where " + tool2Name + " outperformed: " << stats.tool2TP_tool2Outperfomed_allQ << '\n';
-        pair<uint32_t, uint32_t> avgtool2TP_tool2Outperfomed_alnLen_allQ = util.calculateStatistics2(stats.tool2TP_tool2Outperfomed_alnLen_allQ);
+        pair<uint32_t, uint32_t> avgtool2TP_tool2Outperfomed_alnLen_allQ = stats.tool2TP_tool2Outperfomed_alnLen_allQ.averageAndMedian();
 
-        pair<uint32_t, uint32_t> avgtool2TP_tool2Outperfomed_ed_allQ = util.calculateStatistics2(stats.tool2TP_tool2Outperfomed_ed_allQ);
+        pair<uint32_t, uint32_t> avgtool2TP_tool2Outperfomed_ed_allQ = stats.tool2TP_tool2Outperfomed_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s alignment length where " + tool2Name + " outperformed: " << avgtool2TP_tool2Outperfomed_alnLen_allQ.first << ", " << avgtool2TP_tool2Outperfomed_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s edit distance where " + tool2Name + " outperformed: " << avgtool2TP_tool2Outperfomed_ed_allQ.first << ", " << avgtool2TP_tool2Outperfomed_ed_allQ.second << '\n';
-        pair<uint32_t, uint32_t> avgbaseLineTP_tool2Outperfomed_alnLen_allQ = util.calculateStatistics2(stats.baseLineTP_tool2Outperfomed_alnLen_allQ);
+        pair<uint32_t, uint32_t> avgbaseLineTP_tool2Outperfomed_alnLen_allQ = stats.baseLineTP_tool2Outperfomed_alnLen_allQ.averageAndMedian();
 
-        pair<uint32_t, uint32_t> avgbaseLineTP_tool2Outperfomed_ed_allQ = util.calculateStatistics2(stats.baseLineTP_tool2Outperfomed_ed_allQ);
+        pair<uint32_t, uint32_t> avgbaseLineTP_tool2Outperfomed_ed_allQ = stats.baseLineTP_tool2Outperfomed_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) baseLine's alignment length where " + tool2Name + " outperformed: " << avgbaseLineTP_tool2Outperfomed_alnLen_allQ.first << ", " << avgbaseLineTP_tool2Outperfomed_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) baseLine's edit distance where " + tool2Name + " outperformed: " << avgbaseLineTP_tool2Outperfomed_ed_allQ.first << ", " << avgbaseLineTP_tool2Outperfomed_ed_allQ.second << '\n';
 
         cmp << left << setw(80) << "# Of " + tool2Name + " (TP) where they perfromed equaly: " << stats.tool2TP_tool2EqualbaseLine_allQ << '\n';
-        pair<uint32_t, uint32_t> avgtool2TP_tool2EqualbaseLine_alnLen_allQ = util.calculateStatistics2(stats.tool2TP_tool2EqualbaseLine_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgtool2TP_tool2EqualbaseLine_ed_allQ = util.calculateStatistics2(stats.tool2TP_tool2EqualbaseLine_ed_allQ);
+        pair<uint32_t, uint32_t> avgtool2TP_tool2EqualbaseLine_alnLen_allQ = stats.tool2TP_tool2EqualbaseLine_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgtool2TP_tool2EqualbaseLine_ed_allQ = stats.tool2TP_tool2EqualbaseLine_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s alignment length where they perfromed equaly: " << avgtool2TP_tool2EqualbaseLine_alnLen_allQ.first << ", " << avgtool2TP_tool2EqualbaseLine_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s edit distance where they perfromed equaly: " << avgtool2TP_tool2EqualbaseLine_ed_allQ.first << ", " << avgtool2TP_tool2EqualbaseLine_ed_allQ.second << '\n';
-        pair<uint32_t, uint32_t> avgbaseLineTP_tool2EqualbaseLine_alnLen_allQ = util.calculateStatistics2(stats.baseLineTP_tool2EqualbaseLine_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgbaseLineTP_tool2EqualbaseLine_ed_allQ = util.calculateStatistics2(stats.baseLineTP_tool2EqualbaseLine_ed_allQ);
+        pair<uint32_t, uint32_t> avgbaseLineTP_tool2EqualbaseLine_alnLen_allQ = stats.baseLineTP_tool2EqualbaseLine_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgbaseLineTP_tool2EqualbaseLine_ed_allQ = stats.baseLineTP_tool2EqualbaseLine_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) baseLine's alignment length where they perfromed equaly: " << avgbaseLineTP_tool2EqualbaseLine_alnLen_allQ.first << ", " << avgbaseLineTP_tool2EqualbaseLine_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) baseLine's edit distance where they perfromed equaly: " << avgbaseLineTP_tool2EqualbaseLine_ed_allQ.first << ", " << avgbaseLineTP_tool2EqualbaseLine_ed_allQ.second << '\n';
 
         cmp << "------------------------------------------------------------------------------------------" << '\n';
         cmp << left << setw(80) << "# Of " + tool2Name + " best where baseLine outperformed: " << stats.tool2Best_baseLineOutperfomed_allQ << '\n';
-        pair<uint32_t, uint32_t> avgtool2Best_baseLineOutperfomed_alnLen_allQ = util.calculateStatistics2(stats.tool2Best_baseLineOutperfomed_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgtool2Best_baseLineOutperfomed_ed_allQ = util.calculateStatistics2(stats.tool2Best_baseLineOutperfomed_ed_allQ);
+        pair<uint32_t, uint32_t> avgtool2Best_baseLineOutperfomed_alnLen_allQ = stats.tool2Best_baseLineOutperfomed_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgtool2Best_baseLineOutperfomed_ed_allQ = stats.tool2Best_baseLineOutperfomed_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s best alignment length where baseLine outperformed: " << avgtool2Best_baseLineOutperfomed_alnLen_allQ.first << ", " << avgtool2Best_baseLineOutperfomed_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s best edit distance where baseLine outperformed: " << avgtool2Best_baseLineOutperfomed_ed_allQ.first << ", " << avgtool2Best_baseLineOutperfomed_ed_allQ.second << '\n';
-        pair<uint32_t, uint32_t> avgbaseLineBest_baseLineOutperfomed_alnLen_allQ = util.calculateStatistics2(stats.baseLineBest_baseLineOutperfomed_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgbaseLineBest_baseLineOutperfomed_ed_allQ = util.calculateStatistics2(stats.baseLineBest_baseLineOutperfomed_ed_allQ);
+        pair<uint32_t, uint32_t> avgbaseLineBest_baseLineOutperfomed_alnLen_allQ = stats.baseLineBest_baseLineOutperfomed_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgbaseLineBest_baseLineOutperfomed_ed_allQ = stats.baseLineBest_baseLineOutperfomed_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) baseLine's best alignment length where baseLine outperformed: " << avgbaseLineBest_baseLineOutperfomed_alnLen_allQ.first << ", " << avgbaseLineBest_baseLineOutperfomed_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) baseLine's best edit distance where baseLine outperformed: " << avgbaseLineBest_baseLineOutperfomed_ed_allQ.first << ", " << avgbaseLineBest_baseLineOutperfomed_ed_allQ.second << '\n';
 
         cmp << left << setw(80) << "# Of " + tool2Name + " best where " + tool2Name + " outperformed: " << stats.tool2Best_tool2Outperfomed_allQ  << '\n';
-        pair<uint32_t, uint32_t> avgtool2Best_tool2Outperfomed_alnLen_allQ = util.calculateStatistics2(stats.tool2Best_tool2Outperfomed_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgtool2Best_tool2Outperfomed_ed_allQ = util.calculateStatistics2(stats.tool2Best_tool2Outperfomed_ed_allQ);
+        pair<uint32_t, uint32_t> avgtool2Best_tool2Outperfomed_alnLen_allQ = stats.tool2Best_tool2Outperfomed_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgtool2Best_tool2Outperfomed_ed_allQ = stats.tool2Best_tool2Outperfomed_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s best alignment length where " + tool2Name + " outperformed: " << avgtool2Best_tool2Outperfomed_alnLen_allQ.first << ", " << avgtool2Best_tool2Outperfomed_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s best edit distance where " + tool2Name + " outperformed: " << avgtool2Best_tool2Outperfomed_ed_allQ.first << ", " << avgtool2Best_tool2Outperfomed_ed_allQ.second << '\n';
-        pair<uint32_t, uint32_t> avgbaseLineBest_tool2Outperfomed_alnLen_allQ = util.calculateStatistics2(stats.baseLineBest_tool2Outperfomed_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgbaseLineBest_tool2Outperfomed_ed_allQ = util.calculateStatistics2(stats.baseLineBest_tool2Outperfomed_ed_allQ);
+        pair<uint32_t, uint32_t> avgbaseLineBest_tool2Outperfomed_alnLen_allQ = stats.baseLineBest_tool2Outperfomed_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgbaseLineBest_tool2Outperfomed_ed_allQ = stats.baseLineBest_tool2Outperfomed_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) baseLine's best alignment length where " + tool2Name + " outperformed: " << avgbaseLineBest_tool2Outperfomed_alnLen_allQ.first << ", " << avgbaseLineBest_tool2Outperfomed_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) baseLine's best edit distance where " + tool2Name + " outperformed: " << avgbaseLineBest_tool2Outperfomed_ed_allQ.first << ", " << avgbaseLineBest_tool2Outperfomed_ed_allQ.second << '\n';
 
         cmp << left << setw(80) << "# Of " + tool2Name + " best where they perfromed equaly: " << stats.tool2Best_tool2EqualbaseLine_allQ << '\n';
-        pair<uint32_t, uint32_t> avgtool2Best_tool2EqualbaseLine_alnLen_allQ = util.calculateStatistics2(stats.tool2Best_tool2EqualbaseLine_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgtool2Best_tool2EqualbaseLine_ed_allQ = util.calculateStatistics2(stats.tool2Best_tool2EqualbaseLine_ed_allQ);
+        pair<uint32_t, uint32_t> avgtool2Best_tool2EqualbaseLine_alnLen_allQ = stats.tool2Best_tool2EqualbaseLine_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgtool2Best_tool2EqualbaseLine_ed_allQ = stats.tool2Best_tool2EqualbaseLine_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s best alignment length where they perfromed equaly: " << avgtool2Best_tool2EqualbaseLine_alnLen_allQ.first << ", " << avgtool2Best_tool2EqualbaseLine_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s best edit distance where they perfromed equaly: " << avgtool2Best_tool2EqualbaseLine_ed_allQ.first << ", " << avgtool2Best_tool2EqualbaseLine_ed_allQ.second << '\n';
-        pair<uint32_t, uint32_t> avgbaseLineBest_tool2EqualbaseLine_alnLen_allQ = util.calculateStatistics2(stats.baseLineBest_tool2EqualbaseLine_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgbaseLineBest_tool2EqualbaseLine_ed_allQ = util.calculateStatistics2(stats.baseLineBest_tool2EqualbaseLine_ed_allQ);
+        pair<uint32_t, uint32_t> avgbaseLineBest_tool2EqualbaseLine_alnLen_allQ = stats.baseLineBest_tool2EqualbaseLine_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgbaseLineBest_tool2EqualbaseLine_ed_allQ = stats.baseLineBest_tool2EqualbaseLine_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) baseLine's best alignment length where they perfromed equaly: " << avgbaseLineBest_tool2EqualbaseLine_alnLen_allQ.first << ", " << avgbaseLineBest_tool2EqualbaseLine_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) baseLine's best edit distance where they perfromed equaly: " << avgbaseLineBest_tool2EqualbaseLine_ed_allQ.first << ", " << avgbaseLineBest_tool2EqualbaseLine_ed_allQ.second << '\n';
 
         cmp << "------------------------------------------------------------------------------------------" << '\n';
         cmp << left << setw(80) << "# Of total " + tool2Name + " (FP): " << stats.totaltool2FP << '\n';
-        pair<uint32_t, uint32_t> avgtool2FPPerQuery = util.calculateStatistics2(stats.tool2FPPerQuery);
+        pair<uint32_t, uint32_t> avgtool2FPPerQuery = stats.tool2FPPerQuery.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s FP per query: " << avgtool2FPPerQuery.first << ", " << avgtool2FPPerQuery.second << '\n';
 
         cmp << left << setw(80) << "# Of " + tool2Name + " candidates with no exact match run of length " + to_string(cfg.kmerLength) + " (diagnostic): " << stats.tool2NoExactRun_allQ << '\n';
-        pair<uint32_t, uint32_t> avgtool2NoExactRun_alnLen_allQ = util.calculateStatistics2(stats.tool2NoExactRun_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgtool2NoExactRun_ed_allQ = util.calculateStatistics2(stats.tool2NoExactRun_ed_allQ);
-        pair<uint32_t, uint32_t> avgtool2NoExactRun_matchsize_allQ = util.calculateStatistics2(stats.tool2NoExactRun_matchsize_allQ);
+        pair<uint32_t, uint32_t> avgtool2NoExactRun_alnLen_allQ = stats.tool2NoExactRun_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgtool2NoExactRun_ed_allQ = stats.tool2NoExactRun_ed_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgtool2NoExactRun_matchsize_allQ = stats.tool2NoExactRun_matchsize_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s alignment length where no exact match run meets k (diagnostic): " << avgtool2NoExactRun_alnLen_allQ.first << ", " << avgtool2NoExactRun_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s edit distance where no exact match run meets k (diagnostic): " << avgtool2NoExactRun_ed_allQ.first << ", " << avgtool2NoExactRun_ed_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s longest exact run where no exact match run meets k (diagnostic): " << avgtool2NoExactRun_matchsize_allQ.first << ", " << avgtool2NoExactRun_matchsize_allQ.second << '\n';
@@ -1127,15 +1150,15 @@ public:
         // cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s edit distance where # of kmers < MinExactNumberOfKmers" << avgtool2FP_lowerExactMatchKmers_ed_allQ.first << ", " << avgtool2FP_lowerExactMatchKmers_ed_allQ.second << endl;
 
         cmp << left << setw(80) << "# Of " + tool2Name + " (FP) that percentage identity is lower than PI" << stats.tool2FP_lowPercentageIdentity_allQ << '\n';
-        pair<uint32_t, uint32_t> avgtool2FP_lowPercentageIdentity_alnLen_allQ = util.calculateStatistics2(stats.tool2FP_lowPercentageIdentity_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgtool2FP_lowPercentageIdentity_ed_allQ = util.calculateStatistics2(stats.tool2FP_lowPercentageIdentity_ed_allQ);
+        pair<uint32_t, uint32_t> avgtool2FP_lowPercentageIdentity_alnLen_allQ = stats.tool2FP_lowPercentageIdentity_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgtool2FP_lowPercentageIdentity_ed_allQ = stats.tool2FP_lowPercentageIdentity_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s alignment length where percentage identity is lower than PI" <<  avgtool2FP_lowPercentageIdentity_alnLen_allQ.first << ", " << avgtool2FP_lowPercentageIdentity_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s edit distance where percentage identity is lower than PI" << avgtool2FP_lowPercentageIdentity_ed_allQ.first << ", " << avgtool2FP_lowPercentageIdentity_ed_allQ.second << '\n';
 
         cmp << "------------------------------------------------------------------------------------------" << '\n';
         cmp << left << setw(80) << "# Of baseLine (TP) where " + tool2Name + " didn't find match: " << stats.baseLineTP_notool2Matches_allQ << '\n';
-        pair<uint32_t, uint32_t> avgbaseLineTP_notool2Matches_alnLen_allQ = util.calculateStatistics2(stats.baseLineTP_notool2Matches_alnLen_allQ);
-        pair<uint32_t, uint32_t> avgbaseLineTP_notool2Matches_ed_allQ = util.calculateStatistics2(stats.baseLineTP_notool2Matches_ed_allQ);
+        pair<uint32_t, uint32_t> avgbaseLineTP_notool2Matches_alnLen_allQ = stats.baseLineTP_notool2Matches_alnLen_allQ.averageAndMedian();
+        pair<uint32_t, uint32_t> avgbaseLineTP_notool2Matches_ed_allQ = stats.baseLineTP_notool2Matches_ed_allQ.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) baseLine's alignment length where " + tool2Name + " didn't find match: " << avgbaseLineTP_notool2Matches_alnLen_allQ.first << ", " << avgbaseLineTP_notool2Matches_alnLen_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) baseLine's edit distance where " + tool2Name + " didn't find match: " << avgbaseLineTP_notool2Matches_ed_allQ.first << ", " << avgbaseLineTP_notool2Matches_ed_allQ.second << '\n';
 
@@ -1143,8 +1166,8 @@ public:
         cmp << left << setw(80) << "# Of queries contains N: " << stats.numberOfQueryContainN << '\n';
 
         cmp << "------------------------------------------------------------------------------------------" << '\n';
-        pair<uint32_t, uint32_t> baseLineReadPerQuery_allQ  = util.calculateStatistics2(stats.baseLineReadPerQuerySet);
-        pair<uint32_t, uint32_t> tool2ReadPerQuery_allQ  = util.calculateStatistics2(stats.tool2ReadPerQuerySet);
+        pair<uint32_t, uint32_t> baseLineReadPerQuery_allQ  = stats.baseLineReadPerQuerySet.averageAndMedian();
+        pair<uint32_t, uint32_t> tool2ReadPerQuery_allQ  = stats.tool2ReadPerQuerySet.averageAndMedian();
         cmp << left << setw(80) << "(avg, median) baseLineS's Matches per Query: " << baseLineReadPerQuery_allQ.first << ", " << baseLineReadPerQuery_allQ.second << '\n';
         cmp << left << setw(80) << "(avg, median) " + tool2Name + "'s Matches per Query: " << tool2ReadPerQuery_allQ.first << ", " << tool2ReadPerQuery_allQ.second << '\n';
         cmp << "------------------------------------------------------------------------------------------" << '\n';

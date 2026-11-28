@@ -59,6 +59,11 @@ public:
     }
 
     void parseFile(uint32_t lastQueryID, vector<Alignment>& alignments) {
+        forEachAlignment(lastQueryID, [&](const Alignment& aln) { alignments.push_back(aln); });
+    }
+
+    template<typename Emit>
+    void forEachAlignment(uint32_t lastQueryID, Emit emit) {
         ifstream blastFile(filename_);
         if (!blastFile) throw runtime_error("Cannot open BLAST alignments: " + filename_);
 
@@ -104,7 +109,7 @@ public:
                 blast.flag = strand == "plus" ? 0 : 16;
                 blast.alignedQuery = queryAligned;
                 blast.alignedRead = readAligned;
-                alignments.push_back(blast);
+                emit(blast);
             } catch (const exception& error) {
                 throw runtime_error(filename_ + ":" + to_string(lineNumber) + ": " + error.what());
             }

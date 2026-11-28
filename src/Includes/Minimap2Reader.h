@@ -33,6 +33,11 @@ public:
     explicit Minimap2Reader(const std::string& filename) : filename_(filename) {}
 
     void parseFile(uint32_t queryCount, std::vector<Alignment>& alignments) const {
+        forEachAlignment(queryCount, [&](const Alignment& aln) { alignments.push_back(aln); });
+    }
+
+    template<typename Emit>
+    void forEachAlignment(uint32_t queryCount, Emit emit) const {
         std::ifstream input(filename_);
         if (!input)
             throw std::runtime_error("Cannot open minimap2 SAM: " + filename_);
@@ -139,7 +144,7 @@ public:
                 // Alignment stores strand only; include all mapped secondary and
                 // supplementary records as separate candidates, without joining them.
                 aln.flag = flag & 0x10;
-                alignments.push_back(aln);
+                emit(aln);
             } catch (const std::exception& error) {
                 throw std::runtime_error(filename_ + ":" + std::to_string(lineNumber) +
                                          ": " + error.what());

@@ -85,6 +85,8 @@ public:
         return simplifiedCigar.str();
     }
 
+    // TODO: When trimming leaves no operations, return an empty CIGAR here and
+    // make the identity check return false. Add a regression test for second-chance recovery.
     string convertStrToCigar(const string cigarStr, uint32_t queryS, uint32_t queryE) {
         stringstream cigar;
         char prev = cigarStr[0];

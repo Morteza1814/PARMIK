@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
+from baseline_counts import read_baseline_counts
 
 REPO = Path(__file__).resolve().parents[2]
 STYLES = {
@@ -73,29 +74,11 @@ def calculate_recall_rate(tpArray, fnArray):
     return recall_rate_array
 
 def read_threshold_counts(file_path):
-    # Keep counts as Python integers: converting uint64 counts through float
-    # would lose precision above 2**53, and signed int64 addition can overflow.
-    rows = []
-    for line_number, line in enumerate(Path(file_path).read_text().splitlines(), 1):
-        fields = line.split()
-        if not fields:
-            continue
-        if len(fields) != 3:
-            raise ValueError(f"{file_path}:{line_number}: expected R, TP(R), FN(R)")
-        if any(not value.isascii() or not value.isdigit() for value in fields):
-            raise ValueError(f"{file_path}:{line_number}: counts must be nonnegative integers")
-        row = tuple(int(value) for value in fields)
-        if row[0] > np.iinfo(np.int64).max:
-            raise ValueError(f"{file_path}:{line_number}: threshold is outside the supported range")
-        rows.append(row)
-    if not rows:
-        raise ValueError(f"{file_path}: expected R, TP(R), FN(R)")
-    lengths = np.array([row[0] for row in rows], dtype=np.int64)
-    if (lengths < 1).any() or (np.diff(lengths) != 1).any():
-        raise ValueError(f"{file_path}: thresholds must be positive and contiguous")
-    tp = np.array([row[1] for row in rows], dtype=object)
-    fn = np.array([row[2] for row in rows], dtype=object)
-    return lengths, tp, fn
+    counts = read_baseline_counts(file_path)
+    # Preserve Python integer precision for counts and denominator sums.
+    lengths = np.array(list(counts), dtype=np.int64)
+    tp, fn = zip(*counts.values())
+    return lengths, np.array(tp, dtype=object), np.array(fn, dtype=object)
 
 
 def getRecallByThreshold(file_path):
@@ -144,8 +127,6 @@ def main(argv=None):
         if lengths is not None and not np.array_equal(lengths, tool_lengths):
             raise ValueError(f'{tool}: alignment lengths differ between tools')
         eligible_baseline = tp + fn
-        if any(right > left for left, right in zip(eligible_baseline, eligible_baseline[1:])):
-            raise ValueError(f'{tool}: eligible baseline counts must not increase with R')
         if baseline_counts is not None and not np.array_equal(baseline_counts, eligible_baseline):
             raise ValueError(f'{tool}: eligible baseline counts differ between tools; '
                              'use comparisons against the same baseline and query set')

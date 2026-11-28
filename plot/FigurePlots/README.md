@@ -28,6 +28,37 @@ python3 -m pip install numpy pandas matplotlib
 
 ## 2. Generate data for Figure 3
 
+For the eight-core alignments of `SRR12432009` × `NC_045512`, submit one
+independent comparison per completed alignment against the saved baseline at
+PI 90%. Omit `--submit` to preview the archives, jobs and report directory.
+
+```bash
+python3 experiments/figure3/compare_and_plot.py --submit --tools parmik blast minimap2
+```
+
+Omitting `--tools` checks all four tools and skips completed comparisons and unfinished alignments. Each
+comparison requests 8 cores and 192G by default (`--cores`, `--memory`).
+Project storage groups comparisons by read dataset, query set and experiment
+parameters. This run writes to
+`/p/lava/parmik/partialMatcherProject/tools/comparison/SRR12432009/NC_045512/IKT0_K11_PI90_M4_T8_SC1_P_2484_1111_2444_2288_2848/`.
+It holds the completed reports and each job's combined Slurm log
+(`cmp_<tool>-<jobid>.out`). Other experiments can read these reports directly.
+Pass `--output path/to/figure.png` to choose where the plot is saved.
+
+Each comparator decompresses its alignment inside a temporary `.work-*/`
+directory under the comparison directory. For PARMIK M=4, the decompressed
+file is `.work-*/IKT0_K11_PI90_M4_T8_SC1_P_2484_1111_2444_2288_2848/parmikAln.txt`,
+the path PARMIK mode 4 opens. Each job removes its working copy after comparison
+and retains the original compressed archive in the tool's alignment directory.
+
+When the Bowtie 2 alignment is ready, submit its comparison. After all four
+comparison jobs finish, draw the figure in a separate step.
+
+```bash
+python3 experiments/figure3/compare_and_plot.py --submit --tools bowtie
+python3 experiments/figure3/compare_and_plot.py --plot-only
+```
+
 Generate TP/FN counts from existing tool alignments and a matching
 Smith–Waterman baseline. Run once per tool you want to evaluate:
 
@@ -62,9 +93,11 @@ the saved experiment, since `-w` still participates in its directory name.
 
 Append `--comparison-summary-only` to omit per-query details from
 `cmp_Baseline_<tool>.txt` while retaining its overall summary and all count
-reports. Detailed reporting remains enabled by default. Baseline data is loaded
-one 1,000-query chunk at a time, then queries in that chunk are distributed
-among workers. Counts are merged and detailed reports retain query order.
+reports. Detailed reporting remains enabled by default. The comparator decodes
+baseline SAM records in bounded parallel batches and indexes compact records in
+input order. It processes one 1,000-query baseline chunk at a time and distributes
+its queries among workers. Each worker counts the frequency of observed values
+for exact means and medians. Detailed reports retain query order.
 Loading each chunk before processing its queries also fixes the previous case
 where an `N` in query 0, 1000, etc. prevented loading the baseline for the rest
 of that chunk. Results for such inputs can therefore differ from older runs.
@@ -111,7 +144,7 @@ python3 plot/FigurePlots/recall_PARMIK_BLAST_fig3.py <counts_directory> --output
 ```
 
 Use the experiment directory containing the count files as `<counts_directory>`.
-Rebuild PARMIK and rerun the baseline comparisons for **all tools** before plotting.
+If the alignments or recall definition changed, regenerate the affected count files before plotting.
 The plot now requires `cmp_Baseline_<tool>_BaselineRecallByThreshold.txt` and
 rejects older comparison reports for tools missing this file. It also rejects
 different threshold grids or different eligible-baseline counts between tools,
@@ -146,24 +179,82 @@ Invalid data produces an error. The command saves `<figure.pdf>` and
 `<figure>_recall.txt` beside it, creates output directories automatically,
 and prints recall percentages. No graphical display is needed.
 
-## 4. Generate Figure 4(a)
+## 4. Generate Figure 4(a) from the eight-core runs
+
+Preview the missing corrected comparisons across the eight pairs, PI 85/90/95,
+and five series (including PARMIK M=4 and M=7). Add `--submit` to submit the
+listed tasks as one Slurm array.
 
 ```bash
-MPLBACKEND=Agg python3 plot/FigurePlots/timeVSrecall_PARMIK_BLAST_fig10.py \
-  /p/lava/parmik/partialMatcherProject/tools/parmik/IK_SSW_PF \
+python3 experiments/figure4a/run_comparisons.py
+python3 experiments/figure4a/run_comparisons.py --datasets SRR12432009 --queries NC_045512 \
+  --pi 90 --tools parmik-m7 --cores 8 --concurrent 2 --submit
+```
+
+`--cores` controls comparison workers and `--concurrent` limits simultaneous tasks
+in that array. `--alignment-cores` selects the measured alignment run (default 8).
+Each worker decompresses one archive on project storage and publishes the corrected
+report after a successful comparison. Bowtie 2 uses the default-score alignment.
+Bowtie 2 and minimap2 reuse one alignment and its timing across the three PIs.
+Each PI still has a separate recall report. PARMIK M=7 uses its own archive
+and M=7 comparison directory. BLAST, Bowtie 2 and minimap2 use the M=4
+comparison directory alongside PARMIK M=4.
+
+Reports are under `tools/comparison/<dataset>/<query>/IKT0_K11_PI…_M…_T8_SC1_P_…/`
+on project storage. Each submission saves its task list and combined Slurm
+logs in `tools/comparison/jobs/array-*/`. To retry failed tasks after an array
+ends, run the same selection again. Valid completed reports are skipped.
+Use `--skip DATASET/QUERY/PI/TOOL` for a comparison already scheduled separately.
+
+```bash
+MPLBACKEND=Agg .venv-plot-miniforge/bin/python3 plot/FigurePlots/timeVSrecall_PARMIK_BLAST_fig10.py \
   --output-dir ./figure-results/figure4
 ```
 
-This writes `timeVSrecall.pdf` using the original Figure 4(a) calculation.
-For each tool it sums the TP and FN histograms from R=30 upwards and plots
-`100 * TP / (TP + FN)` against runtime in minutes.
+The full plot requires 120 points. It reads the R=30 row from each
+`BaselineRecallByThreshold.txt` and the elapsed alignment minutes from the
+corresponding run's `time_*` file. For Bowtie experiment 1 (Wuhan-Hu-1
+versus SRR12432009), all three PI panels use the eight-core repeat, Slurm job
+7007906. Its `figure4a-8core-2.5.5-default-score-repeat1/time_bowtie` records
+507.341704 minutes. The original alignment supplies the comparison reports.
+The plot checks that all tools have the same
+eligible baseline count for that pair and PI. The default PDF is
+`figure_4a_8core.pdf`. Use `--output` to set a filename or `--allow-partial`
+to save a preview with the number of available points. The default preview
+name ends in `_partial.pdf`. Numbered circles identify the dataset pairs.
+Where circles would overlap, fine lines connect the labels to the measured coordinates.
 
-Append `--include-minimap2` to write `timeVSrecall_minimap2.pdf`.
-For each dataset pair and PI, the plot reads `cmp_Baseline_minimap2_AlnSz_tp.txt`,
-`cmp_Baseline_minimap2_AlnSz_fn.txt`, and `time_minimap2` from the same M=4
-directory as `time_blast` and `time_bowtie`. Running
-`bash experiments/minimap2/submit_all.sh` automatically records each successful
-alignment's Slurm elapsed time in minutes in the PI=85, 90, and 95 directories.
-The index build time is saved separately in `tools/minimap2/<dataset>/index/time_minimap2_index`.
-The plot lists missing inputs and shows minimap2 coverage in the legend when
-only some points are available.
+## 5. Generate corrected comparison inputs for Figures 4(b) and 5
+
+Preview the eight polished IKT=5000 comparisons and the two polishing-off comparisons.
+Append `--submit` to each command to launch its Slurm array.
+
+```bash
+python3 experiments/figure4a/run_comparisons.py --historical-parmik IKT5000_SC1 \
+  --pi 90 --cores 8 --memory 128G --concurrent 8
+python3 experiments/figure4a/run_comparisons.py --historical-parmik IKT0_SC0 IKT5000_SC0 \
+  --datasets SRR12432009 --queries NC_045512 --pi 90 --cores 8 --memory 128G --concurrent 2
+```
+
+These jobs read the original one-core `parmikAln.txt` in
+`tools/parmik/IK_SSW_PF/<dataset>/<query>/<parameters>/` on project storage.
+The comparator writes each variant's reports under `tools/comparison/<dataset>/<query>/<parameters>/`.
+`T1` identifies the saved alignment, while `--cores` sets the comparator worker count.
+When the corresponding eight-core M=4 report exists, each job checks that both reports
+have the same eligible baseline count at every threshold before publishing its output.
+
+Draw the figures from the completed comparisons with the plotting environment.
+
+```bash
+.venv-plot-miniforge/bin/python3 plot/FigurePlots/plot_figures_4b_5.py 4b
+.venv-plot-miniforge/bin/python3 plot/FigurePlots/plot_figures_4b_5.py 5
+```
+
+The PDFs are saved as `figure-results/figure4/figure_4b.pdf` and
+`figure-results/figure5/figure_5.pdf`. Use `--output` to choose another path.
+Both figures use PI 90% and include minimap2. Figure 4(b) reads the R=30 row
+for eight dataset pairs. Figure 5 uses the Wuhan-Hu-1 × SRR12432009 reports.
+Panels A–C read the per-threshold baseline recall and recovered-pair counts.
+Panel D uses the signed length differences for pairs recovered by both polished
+PARMIK (IKT=all) and the baseline. The zero bin includes pairs with equal alignment
+lengths and different edit distances.
