@@ -258,3 +258,24 @@ Panels A–C read the per-threshold baseline recall and recovered-pair counts.
 Panel D uses the signed length differences for pairs recovered by both polished
 PARMIK (IKT=all) and the baseline. The zero bin includes pairs with equal alignment
 lengths and different edit distances.
+
+## 6. Generate Figure 6
+
+Run from the repository root to rebuild the five panels from the eight-core
+PARMIK M=4, BLAST, Bowtie 2, minimap2 2.31 (`-s 20`), and BWA 0.7.19 (`-k 11`) archives for
+Wuhan-Hu-1 × SRR12432009. This requires `g++`, `zstd`, and `pdflatex`.
+
+```bash
+.venv-plot-miniforge/bin/python3 plot/FigurePlots/plot_figure_6.py
+```
+
+`figure-results/figure6/` contains the assembled `figure_6.pdf`, the five
+individual panels, and `figure_6_counts.tsv`. Panel (d) compares all four tools
+with PARMIK. Panel (e) is the minimap2 histogram (`cmp_parmik_minimap2.pdf`). To redraw from saved
+counts, pass `--counts figure-results/figure6/figure_6_counts.tsv`. Use
+`--output-dir` to choose a destination.
+
+At PI ≥90%, the longest alignment wins, with fewer edits breaking a length tie.
+“Same read” means that the sets of equally best read IDs overlap. The histogram
+records a win on edits alone at 0 bp in the 0–9 bp bin. Its green series gives
+the PARMIK alignment length when the other tool has no qualifying hit.
