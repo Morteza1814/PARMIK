@@ -4,7 +4,10 @@ import sys
 
 def plot_scatter(input_file, output_file):
     # Read the data from the file using pandas for efficiency
-    data = pd.read_csv(input_file, sep=' ', header=None, names=['Alignment', 'Alignment_polishing'])
+    data = pd.read_csv(input_file, sep=r'\s+', header=None)
+    if data.shape[1] == 2:
+        data[2] = 1  # Original report has one length pair per alignment.
+    data.columns = ['Alignment', 'Alignment_polishing', 'count']
 
     # Separate the data into the two cases, excluding the equal ones
     greater = data[data['Alignment_polishing'] > data['Alignment']]
@@ -36,8 +39,8 @@ def plot_scatter(input_file, output_file):
     plt.yticks(fontsize=18)
 
     # Count number of points above and below y=x line
-    above_line = greater.shape[0] if not greater.empty else 0
-    below_line = less.shape[0] if not less.empty else 0
+    above_line = greater['count'].sum()
+    below_line = less['count'].sum()
 
     # Add text annotations for counts below and above y=x line
     plt.text(max_value * 0.05, max_value * 0.95, f'Count = {above_line}', fontsize=20, color='royalblue')

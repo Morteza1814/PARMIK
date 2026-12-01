@@ -1,0 +1,24 @@
+\begin{figure*}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{fig/alignment_time_and_recall.pdf}
+    \caption{%
+        Alignment time and recall across eight query--read dataset pairs.
+        In panels A and B, the minimum alignment size is $R=30$~bp, and
+        PARMIK uses $K=11$ with polishing enabled.
+        \textbf{(A)} Elapsed alignment time on eight cores versus recall
+        against the baseline at minimum percentage identity (PI) thresholds
+        of 85\%, 90\%, and 95\%.
+        PARMIK uses all k-mers with $M=4$ or $M=7$. Time is shown on a
+        logarithmic scale. The experiment key identifies the query set
+        and read dataset for each numbered circle. Where circles would
+        overlap, a line connects each displaced circle to its measured position.
+        \textbf{(B)} Recall at 90\% identity for PARMIK ($M=4$) with
+        all k-mers or an inexpensive k-mer threshold of 5,000, alongside
+        BLAST, Bowtie~2, and minimap2. Each group of bars uses the same
+        experiment number as in A.
+        \textbf{(C)} Clustal Omega alignment of 25 frequent 11-mers,
+        each occurring more than one million times. Each row represents
+        one 11-mer, and dashes mark alignment gaps.%
+    }
+    \label{fig:alignment_time_and_recall}
+\end{figure*}

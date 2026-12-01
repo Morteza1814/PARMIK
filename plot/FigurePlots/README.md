@@ -1,5 +1,8 @@
 # Figure commands
 
+For the finished Results figures, the workstation redraw command and the Figure 6
+alignment workflow, start with the [reviewer guide](../../figure-results/README.md).
+
 Run from the repository root. Replace `<...>` with your own values.
 Run only the steps you need; current baseline recall count files can go straight
 to plotting. Rebuild and regenerate comparisons when changing the recall definition.
@@ -139,6 +142,18 @@ rg --files -g '*.slurm'
 
 ## 3. Generate Figure 3 and recall numbers
 
+The [two-column Figure 3](../../figure-results/figure3/baseline_recall_by_length.pdf)
+shows curves for minimum alignment sizes of 11–150 bp and grouped bars for 21–34 bp
+from the same four eight-core comparison reports. Run the [compact plotter](plot_baseline_recall_by_length.py)
+with the project storage mounted, or pass `--comparison-root` pointing to the
+`comparison/` directory from the bundled plot inputs.
+
+```bash
+python3 plot/FigurePlots/plot_baseline_recall_by_length.py
+```
+
+Run the original plotter to generate the stacked layout and its recall table.
+
 ```bash
 python3 plot/FigurePlots/recall_PARMIK_BLAST_fig3.py <counts_directory> --output <figure.pdf>
 ```
@@ -224,6 +239,31 @@ to save a preview with the number of available points. The default preview
 name ends in `_partial.pdf`. Numbered circles identify the dataset pairs.
 Where circles would overlap, fine lines connect the labels to the measured coordinates.
 
+For a two-column version of the complete Figure 4, the
+[compact plotter](plot_alignment_time_and_recall.py) draws all 120 measured
+coordinates and the 40 recall bars, then includes a vector rendering of the
+published Clustal Omega alignment with pdfLaTeX. The experiment key lists the query set and read dataset for
+each numbered circle in A. Panel B uses the same numbers below its grouped
+bars, with each read accession printed below the two corresponding experiments.
+With the project storage mounted, run
+
+```bash
+python3 plot/FigurePlots/plot_alignment_time_and_recall.py
+```
+
+For the bundled data, the [reviewer redraw command](../../figure-results/README.md#redraw-all-figures-locally)
+supplies the local `--comparison-root` and `--tools-root`.
+Place the [compact PDF](../../figure-results/figure4/alignment_time_and_recall.pdf)
+in the manuscript's `fig/` directory, then paste the
+[Overleaf figure and caption](../../figure-results/figure4/alignment_time_and_recall.tex).
+
+To redraw [panel C alone](../../figure-results/figure4/kmer-cluster-themed.pdf)
+from its [25 aligned rows](../../figure-results/figure4/kmer-cluster-aligned.txt), run
+
+```bash
+python3 plot/FigurePlots/plot_kmer_cluster.py
+```
+
 ## 5. Generate corrected comparison inputs for Figures 4(b) and 5
 
 Preview the eight polished IKT=5000 comparisons and the two polishing-off comparisons.
@@ -259,9 +299,41 @@ Panel D uses the signed length differences for pairs recovered by both polished
 PARMIK (IKT=all) and the baseline. The zero bin includes pairs with equal alignment
 lengths and different edit distances.
 
+For a two-column Figure 5, run the [compact plotter](plot_recall_and_polishing.py).
+It writes a separate [7 × 3.95 inch PDF](../../figure-results/figure5/recall_and_polishing.pdf).
+Panels B and C use lines for polished PARMIK and open symbols for unpolished
+PARMIK so that both series remain visible at nearly identical values.
+
+```bash
+python3 plot/FigurePlots/plot_recall_and_polishing.py
+```
+
+Suggested caption for the compact figure
+
+```latex
+\caption{Effect of k-mer filtering and polishing on alignment recall for
+Wuhan-Hu-1 queries against SRR12432009 at 90\% minimum identity.
+\textbf{(A)} Recall against the baseline as the minimum alignment size
+$R$ increases from 11 to 150~bp. Polished PARMIK is shown with all k-mers
+and with an inexpensive k-mer threshold (IKT) of 5,000, alongside BLAST,
+Bowtie~2, and minimap2.
+\textbf{(B)} Recall at $R=26$--$35$~bp, including PARMIK with polishing
+disabled (open circles and diamonds).
+\textbf{(C)} Number of baseline query--read pairs recovered by each tool
+at the thresholds in B. The dotted line gives the total number of eligible
+baseline pairs at each threshold.
+\textbf{(D)} Difference in alignment length for query--read pairs found by
+both polished PARMIK (all k-mers) and the baseline. Positive values indicate
+a longer PARMIK alignment, zero indicates equal lengths, and negative values
+indicate a longer baseline alignment. Counts are shown on a logarithmic scale.}
+```
+
 ## 6. Generate Figure 6
 
-Run from the repository root to rebuild the five panels from the eight-core
+The [Figure 6 experiment workflow](../../figure-results/README.md#rerun-the-figure-6-experiments)
+covers the five aligners, BWA index, archive names, portable input paths, the
+current paper plot and a check against the saved counts. For the historical
+five-panel layout, run from the repository root to rebuild the panels from the eight-core
 PARMIK M=4, BLAST, Bowtie 2, minimap2 2.31 (`-s 20`), and BWA 0.7.19 (`-k 11`) archives for
 Wuhan-Hu-1 × SRR12432009. This requires `g++`, `zstd`, and `pdflatex`.
 
@@ -270,8 +342,8 @@ Wuhan-Hu-1 × SRR12432009. This requires `g++`, `zstd`, and `pdflatex`.
 ```
 
 `figure-results/figure6/` contains the assembled `figure_6.pdf`, the five
-individual panels, and `figure_6_counts.tsv`. Panel (d) compares all four tools
-with PARMIK. Panel (e) is the minimap2 histogram (`cmp_parmik_minimap2.pdf`). To redraw from saved
+individual panels, and `figure_6_counts.tsv`. Panel (d) is the minimap2
+histogram (`cmp_parmik_minimap2.pdf`). Panel (e) compares all four tools with PARMIK. To redraw from saved
 counts, pass `--counts figure-results/figure6/figure_6_counts.tsv`. Use
 `--output-dir` to choose a destination.
 
@@ -279,3 +351,53 @@ At PI ≥90%, the longest alignment wins, with fewer edits breaking a length tie
 “Same read” means that the sets of equally best read IDs overlap. The histogram
 records a win on edits alone at 0 bp in the 0–9 bp bin. Its green series gives
 the PARMIK alignment length when the other tool has no qualifying hit.
+Panels (a–d) omit queries tied on both length and edits. Each bar in panel (e)
+includes all 29,754 queries, including those ties.
+
+### Best match per query
+
+Redraw `figure-results/figure6/bestmatchperquery.pdf` from the saved counts with
+
+```bash
+.venv-plot-miniforge/bin/python3 plot/FigurePlots/plot_bestmatchperquery.py
+```
+
+Place `bestmatchperquery.pdf` in the manuscript's `fig/` directory and include it with
+
+```latex
+\begin{figure*}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{fig/bestmatchperquery.pdf}
+    \caption{%
+        Best alignments found by PARMIK, BLAST, BWA, Bowtie~2, and minimap2
+        for 29,754 simulated Wuhan-Hu-1 queries against SRR12432009.
+        Alignments were required to have at least 90\% identity.
+        PARMIK used $M=4$, $\mathrm{IKT}=\mathrm{all}$, and $K=11$.
+        \textbf{(A)} Each row compares PARMIK with one other tool.
+        Bars show percentages of all queries, and the adjacent columns give
+        counts. When both tools found a hit, the longer alignment ranked
+        first, with fewer edits breaking a length tie.
+        \textbf{(B)} For queries with a hit from both tools, cells give
+        query counts by difference in best alignment length. The 0~bp
+        column includes equal-length alignments with different edit counts.
+        \textbf{(C)} Among queries with a hit from both tools, a read is
+        shared if it is among the best hits for both. Each row sums to 100\%.
+        \textbf{(D)} For queries with a qualifying hit only from PARMIK,
+        dots mark the median alignment length and lines span the observed
+        minimum and maximum.%
+    }
+    \label{fig:bestmatchperquery}
+\end{figure*}
+```
+
+## Figure 7. Polishing and parameter sensitivity
+
+Draw the [teal-and-gray version](../../figure-results/figure7/polishing_and_sensitivity.pdf)
+from the four historical TSVs in [figure7](../../figure-results/figure7/).
+The [plotter](plot_polishing_and_sensitivity.py) uses pdfLaTeX to place the
+[original panel C](../../figure-results/figure7/polishing-example.pdf) in the top-right cell. It
+accepts `--data-dir` and `--output`.
+
+```bash
+python3 plot/FigurePlots/plot_polishing_and_sensitivity.py
+```

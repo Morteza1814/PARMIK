@@ -14,6 +14,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
+RESULTS_DIR = REPO / "figure-results/figure6"
 sys.path.insert(0, str(REPO / "experiments/figure4a"))
 sys.path.insert(0, str(HERE.parent))
 from figure4a_config import TOOLS, query_path
@@ -83,8 +84,8 @@ def compare(tool, parmik, other):
     return counts
 
 
-def build_counts(work):
-    with query_path(QUERY).open() as source:
+def build_counts(work, queries=query_path(QUERY), archive_dir=None):
+    with queries.open() as source:
         query_ids = [int(line.split()[0].rsplit(".", 1)[-1]) for line in source if line.startswith(">")]
     if sorted(query_ids) != list(range(len(query_ids))) or not query_ids:
         raise ValueError("Figure 6 expects consecutive zero-based query IDs")
@@ -94,7 +95,11 @@ def build_counts(work):
         return Comparison(DATASET, QUERY, 90, key, 8).archive()
     sources = {"BLAST": archive("blast"), "Bowtie": archive("bowtie2"), "minimap2": archive("minimap2"),
                "BWA": TOOLS / "bwa" / DATASET / QUERY / "figure6-bwa-0.7.19-seeds/bwa-k11.sam.zst"}
-    parmik = scan_best(exe, "PARMIK", archive("parmik-m4"), len(query_ids))
+    parmik_path = archive("parmik-m4")
+    if archive_dir is not None:
+        parmik_path = archive_dir / parmik_path.name
+        sources = {tool: archive_dir / path.name for tool, path in sources.items()}
+    parmik = scan_best(exe, "PARMIK", parmik_path, len(query_ids))
     counts = Counter()
     for tool, path in sources.items():
         counts.update(compare(tool, parmik, scan_best(exe, tool, path, len(query_ids))))
@@ -149,7 +154,7 @@ def draw_histogram(tool, counts, path):
     plt.close(fig)
 
 
-def render(counts, work):
+def outcome_totals(counts):
     totals = Counter()
     valid = {(outcome, read) for outcome, read, _ in STACK}
     for (tool, result, read, bp), n in counts.items():
@@ -159,6 +164,12 @@ def render(counts, work):
     for tool in TOOLS_IN_STACK:
         if sum(totals[tool, result, read] for result, read, _ in STACK) != 29754:
             raise ValueError(f"Incomplete Figure 6 query totals for {tool}")
+    return totals
+
+
+def render(counts, work):
+    totals = outcome_totals(counts)
+    for tool in TOOLS_IN_STACK:
         draw_histogram(tool, counts, work / f"cmp_parmik_{tool.lower()}.pdf")
     stacked = work / "stack.txt"
     with stacked.open("w") as file:
@@ -174,8 +185,8 @@ def render(counts, work):
         ("a", "cmp_parmik_blast.pdf", 38.728, 530.311, 266.54, 165.052, 516.443),
         ("b", "cmp_parmik_bwa.pdf", 317.827, 530.311, 255.44, 438.349, 516.443),
         ("c", "cmp_parmik_bowtie.pdf", 33.178, 371.621, 266.54, 159.502, 357.753),
-        ("d", STACK_PDF, 312.277, 371.621, 266.54, 438.349, 357.753),
-        ("e", "cmp_parmik_minimap2.pdf", 172.730, 212.931, 266.54, 299.054, 199.063),
+        ("d", "cmp_parmik_minimap2.pdf", 312.277, 371.621, 266.54, 438.349, 357.753),
+        ("e", STACK_PDF, 172.730, 212.931, 266.54, 299.054, 199.063),
     ]
     with (work / "figure_6.tex").open("w") as file:
         print(r"\documentclass{standalone}\usepackage{graphicx,times}\begin{document}", file=file)
@@ -192,14 +203,21 @@ def render(counts, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-dir", type=Path, default=REPO / "figure-results/figure6")
-    parser.add_argument("--counts", type=Path, help="redraw using the saved Figure 6 counts TSV")
+    parser.add_argument("--output-dir", type=Path, default=RESULTS_DIR)
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--counts", type=Path, help="redraw using the saved Figure 6 counts TSV")
+    inputs.add_argument("--archive-dir", type=Path, help="directory containing the five compressed alignments")
+    parser.add_argument("--queries", type=Path, default=query_path(QUERY), help="processed query FASTA for the alignments")
+    parser.add_argument("--counts-only", action="store_true", help="write the validated counts and skip the five-panel PDF")
     args = parser.parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output_dir) as tmp:
         work = Path(tmp).resolve()
-        counts = read_counts(args.counts) if args.counts else build_counts(work)
-        render(counts, work)
+        counts = read_counts(args.counts) if args.counts else build_counts(work, args.queries, args.archive_dir)
+        if args.counts_only:
+            outcome_totals(counts)
+        else:
+            render(counts, work)
         counts_file = work / "figure_6_counts.tsv"
         with counts_file.open("w") as file:
             table = csv.writer(file, delimiter="\t", lineterminator="\n")
@@ -208,7 +226,7 @@ def main():
                 table.writerow([*key, count])
         for path in [*work.glob("*.pdf"), counts_file]:
             path.replace(args.output_dir / path.name)
-    print(args.output_dir / "figure_6.pdf")
+    print(args.output_dir / ("figure_6_counts.tsv" if args.counts_only else "figure_6.pdf"))
 
 
 if __name__ == "__main__":

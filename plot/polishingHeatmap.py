@@ -44,23 +44,21 @@ if len(sys.argv) < 3:
 input_file_name = sys.argv[1]
 output_file_name = sys.argv[2]
 
-# Read the data from the file
-with open(input_file_name, 'r') as file:
-    data_lines = file.readlines()
-
-# Parse the data into a list of tuples
-data_pairs = [tuple(map(int, line.split())) for line in data_lines]
-
 # Initialize the 2D list (matrix) to hold counts
 counts_matrix = [[0 for _ in range(len(first_column_ranges))] for _ in range(len(second_column_ranges))]
 
-# Categorize and count the data
-for first_value, second_value in data_pairs:
-    first_index = find_range_index(first_value, first_column_ranges)
-    second_index = find_range_index(second_value - first_value, second_column_ranges)
-    
-    if first_index is not None and second_index is not None:
-        counts_matrix[second_index][first_index] += 1
+# The original report repeats each pair. The reviewer table gives its frequency.
+with open(input_file_name) as file:
+    for line in file:
+        values = line.split()
+        if len(values) not in (2, 3):
+            raise ValueError("Expected before length, after length, and optional frequency")
+        first_value, second_value = map(int, values[:2])
+        count = 1 if len(values) == 2 else int(values[2])
+        first_index = find_range_index(first_value, first_column_ranges)
+        second_index = find_range_index(second_value - first_value, second_column_ranges)
+        if first_index is not None and second_index is not None:
+            counts_matrix[second_index][first_index] += count
 
 # Print the counts for debugging purposes
 for i, row in enumerate(counts_matrix):

@@ -135,10 +135,11 @@ Below are the PARMIK's parameters in alphabetical order:
 
 ## Reproducing paper figures
 
-See [Figure commands](plot/FigurePlots/README.md) for Figure 3: regenerate
-TP/FN counts from saved alignments, then produce recall numbers and the PDF.
-Supply your own input paths; the datasets are not included in this repository.
-Other figures and full raw-data reproduction have not yet been documented.
+Open the [Results figures and reproduction guide](figure-results/README.md) for
+Figures 3–7, the bundled plotting data, a single command to redraw the figures,
+and the Figure 6 alignment and counting workflow. The
+[detailed experiment commands](plot/FigurePlots/README.md) cover baseline
+comparisons, parameter selections and individual plots.
 
 ### Help ###
 To display help for general usage:
